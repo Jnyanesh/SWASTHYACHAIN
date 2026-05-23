@@ -1,168 +1,116 @@
 pragma solidity ^0.5.1;
 
 contract Agent {
-    
-    struct patient {
+    struct Patient {
         string name;
         uint age;
         address[] doctorAccessList;
-        uint[] diagnosis;
         string record;
     }
-    
-    struct doctor {
+
+    struct Doctor {
         string name;
         uint age;
         address[] patientAccessList;
     }
 
-    uint creditPool;
-
     address[] public patientList;
     address[] public doctorList;
+    mapping(address => Patient) public patientInfo;
+    mapping(address => Doctor) public doctorInfo;
+    mapping(address => mapping(address => string)) public patientToDoctorReviews;
 
-    mapping (address => patient) patientInfo;
-    mapping (address => doctor) doctorInfo;
-    mapping (address => address) Empty;
-    // might not be necessary
-    mapping (address => string) patientRecords;
-    
-
-
-    function add_agent(string memory _name, uint _age, uint _designation, string memory _hash) public returns(string memory){
+    function add_agent(string memory _name, uint _age, uint _designation, string memory _record) public {
         address addr = msg.sender;
-        
-        if(_designation == 0){
-            patient memory p;
+        if (_designation == 0) {
+            require(bytes(patientInfo[addr].name).length == 0, "Patient already registered");
+            Patient storage p = patientInfo[addr];
             p.name = _name;
             p.age = _age;
-            p.record = _hash;
-            patientInfo[msg.sender] = p;
-            patientList.push(addr)-1;
-            return _name;
+            p.record = _record;
+            patientList.push(addr);
+        } else if (_designation == 1) {
+            require(bytes(doctorInfo[addr].name).length == 0, "Doctor already registered");
+            Doctor storage d = doctorInfo[addr];
+            d.name = _name;
+            d.age = _age;
+            doctorList.push(addr);
+        } else {
+            revert("Invalid designation");
         }
-       else if (_designation == 1){
-            doctorInfo[addr].name = _name;
-            doctorInfo[addr].age = _age;
-            doctorList.push(addr)-1;
-            return _name;
-       }
-       else{
-           revert();
-       }
     }
 
-
-    function get_patient(address addr) view public returns (string memory , uint, uint[] memory , address, string memory ){
-        // if(keccak256(patientInfo[addr].name) == keccak256(""))revert();
-        return (patientInfo[addr].name, patientInfo[addr].age, patientInfo[addr].diagnosis, Empty[addr], patientInfo[addr].record);
+    function get_patient(address addr) public view returns (string memory, uint, string memory) {
+        return (patientInfo[addr].name, patientInfo[addr].age, patientInfo[addr].record);
     }
 
-    function get_doctor(address addr) view public returns (string memory , uint){
-        // if(keccak256(doctorInfo[addr].name)==keccak256(""))revert();
+    function get_doctor(address addr) public view returns (string memory, uint) {
         return (doctorInfo[addr].name, doctorInfo[addr].age);
     }
-    function get_patient_doctor_name(address paddr, address daddr) view public returns (string memory , string memory ){
-        return (patientInfo[paddr].name,doctorInfo[daddr].name);
+
+    function grant_access(address doctor) public {
+        require(bytes(patientInfo[msg.sender].name).length > 0, "Only registered patients can grant access");
+        require(bytes(doctorInfo[doctor].name).length > 0, "Target must be a registered doctor");
+        patientInfo[msg.sender].doctorAccessList.push(doctor);
+        doctorInfo[doctor].patientAccessList.push(msg.sender);
     }
 
-    function permit_access(address addr) payable public {
-        require(msg.value == 2 ether);
-
-        creditPool += 2;
+    function revoke_access(address doctor) public {
+        require(bytes(patientInfo[msg.sender].name).length > 0, "Only registered patients can revoke access");
         
-        doctorInfo[addr].patientAccessList.push(msg.sender)-1;
-        patientInfo[msg.sender].doctorAccessList.push(addr)-1;
-        
-    }
-
-
-    //must be called by doctor
-    function insurance_claim(address paddr, uint _diagnosis, string memory  _hash) public {
-        bool patientFound = false;
-        for(uint i = 0;i<doctorInfo[msg.sender].patientAccessList.length;i++){
-            if(doctorInfo[msg.sender].patientAccessList[i]==paddr){
-                msg.sender.transfer(2 ether);
-                creditPool -= 2;
-                patientFound = true;
-                
-            }
-            
-        }
-        if(patientFound==true){
-            set_hash(paddr, _hash);
-            remove_patient(paddr, msg.sender);
-        }else {
-            revert();
-        }
-
-        bool DiagnosisFound = false;
-        for(uint j = 0; j < patientInfo[paddr].diagnosis.length;j++){
-            if(patientInfo[paddr].diagnosis[j] == _diagnosis)DiagnosisFound = true;
-        }
-    }
-
-    function remove_element_in_array(address[] storage Array, address addr) internal returns(uint)
-    {
-        bool check = false;
-        uint del_index = 0;
-        for(uint i = 0; i<Array.length; i++){
-            if(Array[i] == addr){
-                check = true;
-                del_index = i;
+        bool foundDoctor = false;
+        for (uint i = 0; i < patientInfo[msg.sender].doctorAccessList.length; i++) {
+            if (patientInfo[msg.sender].doctorAccessList[i] == doctor) {
+                patientInfo[msg.sender].doctorAccessList[i] = patientInfo[msg.sender].doctorAccessList[patientInfo[msg.sender].doctorAccessList.length - 1];
+                patientInfo[msg.sender].doctorAccessList.length--;
+                foundDoctor = true;
+                break;
             }
         }
-        if(!check) revert();
-        else{
-            if(Array.length == 1){
-                delete Array[del_index];
-            }
-            else {
-                Array[del_index] = Array[Array.length - 1];
-                delete Array[Array.length - 1];
+        require(foundDoctor, "Doctor does not have access");
 
+        for (uint i = 0; i < doctorInfo[doctor].patientAccessList.length; i++) {
+            if (doctorInfo[doctor].patientAccessList[i] == msg.sender) {
+                doctorInfo[doctor].patientAccessList[i] = doctorInfo[doctor].patientAccessList[doctorInfo[doctor].patientAccessList.length - 1];
+                doctorInfo[doctor].patientAccessList.length--;
+                break;
             }
-            Array.length--;
         }
     }
 
-    function remove_patient(address paddr, address daddr) public {
-        remove_element_in_array(doctorInfo[daddr].patientAccessList, paddr);
-        remove_element_in_array(patientInfo[paddr].doctorAccessList, daddr);
+    function get_accessed_doctorlist_for_patient(address addr) public view returns (address[] memory) {
+        return patientInfo[addr].doctorAccessList;
     }
-    
-    function get_accessed_doctorlist_for_patient(address addr) public view returns (address[] memory )
-    { 
-        address[] storage doctoraddr = patientInfo[addr].doctorAccessList;
-        return doctoraddr;
-    }
-    function get_accessed_patientlist_for_doctor(address addr) public view returns (address[] memory )
-    {
+
+    function get_accessed_patientlist_for_doctor(address addr) public view returns (address[] memory) {
         return doctorInfo[addr].patientAccessList;
     }
 
-    
-    function revoke_access(address daddr) public payable{
-        remove_patient(msg.sender,daddr);
-        msg.sender.transfer(2 ether);
-        creditPool -= 2;
-    }
-
-    function get_patient_list() public view returns(address[] memory ){
+    function get_patient_list() public view returns (address[] memory) {
         return patientList;
     }
 
-    function get_doctor_list() public view returns(address[] memory ){
+    function get_doctor_list() public view returns (address[] memory) {
         return doctorList;
     }
 
-    function get_hash(address paddr) public view returns(string memory ){
-        return patientInfo[paddr].record;
+    function update_patient_record(address patient, string memory review) public {
+        require(bytes(doctorInfo[msg.sender].name).length > 0, "Only registered doctor can update");
+        
+        bool hasAccess = false;
+        for(uint i = 0; i < doctorInfo[msg.sender].patientAccessList.length; i++) {
+            if(doctorInfo[msg.sender].patientAccessList[i] == patient) {
+                hasAccess = true;
+                break;
+            }
+        }
+        require(hasAccess, "Doctor does not have access to this patient");
+        
+        patientToDoctorReviews[patient][msg.sender] = review;
     }
 
-    function set_hash(address paddr, string memory _hash) internal {
-        patientInfo[paddr].record = _hash;
+    function get_patient_doctor_review(address patient, address doctor) public view returns (string memory) {
+        return patientToDoctorReviews[patient][doctor];
     }
-
 }
 

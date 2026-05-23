@@ -1,1 +1,8 @@
-{"server": {  "baseDir": "./src"}}
+{
+  "server": {
+    "baseDir": "./src",
+    "routes": {
+      "/build/contracts": "./build/contracts"
+    }
+  }
+}
